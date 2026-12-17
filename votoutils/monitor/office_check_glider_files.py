@@ -57,11 +57,11 @@ def erddap_download():
     df_erddap = pd.read_csv(datasets_url)
     df_erddap.drop(0, inplace=True)
     complete_glider_missions = df_erddap[
-        df_erddap.datasetID.str[:7] == "delayed"
+        df_erddap.datasetID.str[-2:] == "_D"
     ].datasetID
     erddap_missions = []
     for mission_str in complete_glider_missions:
-        __, glider_str, mission_str = mission_str.split("_")
+        glider_str, mission_str, __ = mission_str.split("_")
         mission = int(mission_str[1:])
         erddap_missions.append((glider_str, mission))
     return erddap_missions
@@ -108,7 +108,9 @@ def good_mission(
         mailer("mission not processed", msg)
         return
     pld_files = list(pld_path.glob(f"{platform_serial.lower()}.{mission}.pld1.raw*"))
-    nav_files = list(nav_path.glob(f"{platform_serial.lower()}.{mission}.gli.*"))
+    nav_files = list(nav_path.glob(f"{platform_serial.lower()}.{mission}.gli.raw*"))
+    if len(nav_files) == 0:
+        nav_files = list(nav_path.glob(f"{platform_serial.lower()}.{mission}.gli*"))
     nav_dir = nav_path.parts[-1]
     if len(pld_files) == 0 or len(nav_files) == 0:
         msg = f"No matching files {pretty_mission} "
@@ -122,7 +124,6 @@ def good_mission(
     if (platform_serial, mission) not in processed_missions:
         msg = f"Not processed {pretty_mission}"
         mailer("mission not processed", msg)
-
         if pld_path.is_dir() and nav_path.is_dir():
             subprocess.check_call(
                 [
