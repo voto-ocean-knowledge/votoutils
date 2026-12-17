@@ -126,16 +126,13 @@ def proc_one(glider, mission, kind):
     if not nc_out:
         return
     add_voto_stuff(nc_out)
-    send_kind = 'nrt'
-    if kind == 'delayed':
-        send_kind = 'complete'
     subprocess.check_call(
         [
             "/usr/bin/bash",
             sync_script_dir / "send_to_erddap_og.sh",
             str(glider),
             str(mission),
-            send_kind
+            kind
         ],
     )
 
@@ -178,16 +175,13 @@ def proc_all(kind='nrt', days=7):
         if not nc_out:
             continue
         add_voto_stuff(nc_out)
-        send_kind = 'nrt'
-        if kind=='delayed':
-            send_kind = 'complete'
         subprocess.check_call(
             [
                 "/usr/bin/bash",
                 sync_script_dir / "send_to_erddap_og.sh",
                 str(glider),
                 str(mission),
-                send_kind
+                kind
             ],
         )
         database.update_processed_time(mission_id, datetime.datetime.now())
