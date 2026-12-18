@@ -52,5 +52,5 @@ if __name__ == "__main__":
     )
     _log.info("start check of office fileserver for new complete missions")
     sync_glider()
-    sync_sailbuoy()
+    #sync_sailbuoy()
     _log.info("complete")
