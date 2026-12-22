@@ -21,6 +21,19 @@ _log = logging.getLogger(__name__)
 def set_profile_numbers(ds):
     ds["DIVE_NUMBER"] = np.around(ds["DIVE_NUMBER"]).astype(int)
     df = ds.to_pandas()
+    dive_nums = np.unique(ds.DIVE_NUMBER)
+    min_time = np.nanmin(ds.TIME.values)
+    ds['good_dive'] = xr.DataArray(np.ones(len(ds.TIME)), dims='N_MEASUREMENTS')
+    for num in dive_nums:
+        df_dive = df[df.DIVE_NUMBER == num]
+        if np.nanmin(df_dive.TIME) < min_time:
+            _log.warning(f'invalid timestamps found in dive number {num}. Dropping')
+            ds['good_dive'].values[ds['DIVE_NUMBER'] == num] = np.nan
+            continue
+        min_time = np.nanmin(df_dive.TIME)
+    ds = ds.dropna(dim='N_MEASUREMENTS', subset=['good_dive'])
+    ds = ds.drop_vars(['good_dive'])
+    df = ds.to_pandas()
     df["profile_index"] = 1
     deepest_points = []
     dive_nums = np.unique(df.DIVE_NUMBER)
@@ -104,6 +117,13 @@ def add_voto_stuff(outname):
     ds = ds.drop_vars(drop_vars)
     ds = post_process(ds)
     ds = encode_times(ds)
+    # save a subsampled one if it's too big
+    if len(ds.N_MEASUREMENTS) > 10_000_000:
+        full_dir = out_path.parent.parent / 'complete_timeseries'
+        full_dir.mkdir(parents=True, exist_ok=True)
+        ds.to_netcdf(full_dir / f"{ds_id}.nc")
+        seconds = pd.DatetimeIndex(ds.TIME.values).floor("1s")
+        ds = ds.isel(N_MEASUREMENTS=~seconds.duplicated())
     ds.to_netcdf(outpath_voto)
     ds.close()
     out_path.unlink()
@@ -112,7 +132,7 @@ def add_voto_stuff(outname):
 
 
 def proc_one(glider, mission, kind):
-    if kind =='raw':
+    if kind =='delayed':
         nc_out = proc_pyglider_og1(f"/data/data_raw/complete_mission/{glider}/M{mission}/",
                                    f"/data/data_l0_pyglider/OG_delayed/{glider}/M{mission}/",
                                    f"/data/deployment_yaml/og1/{glider}_M{str(mission)}.yaml",
@@ -120,7 +140,6 @@ def proc_one(glider, mission, kind):
     else:
         nc_out = proc_pyglider_og1(f"/data/data_raw/nrt/{glider}/{str(mission).zfill(6)}/C-Csv",
                                    f"/data/data_l0_pyglider/OG_nrt/{glider}/M{mission}/",
-                                   #f"/data/deployment_yaml/mission_yaml/OG_{glider}_M{str(mission)}.yml",
                                    f"/data/deployment_yaml/og1/{glider}_M{str(mission)}.yaml",
                                    'sub', reprocess=True)
     if not nc_out:
@@ -136,7 +155,7 @@ def proc_one(glider, mission, kind):
         ],
     )
 
-def proc_all(kind='nrt', days=7):
+def proc_all(kind='nrt', days=30):
     cutoff = datetime.datetime.now() - datetime.timedelta(days=days)
     logf = f"/data/log/{kind}_pyglider_og1.log"
     logging.basicConfig(
@@ -168,6 +187,7 @@ def proc_all(kind='nrt', days=7):
             indir = f"/data/data_raw/nrt/{glider}/{str(mission).zfill(6)}/C-Csv"
         else:
             indir = f"/data/data_raw/complete_mission/{glider}/M{mission}"
+        _log.info(f'Process {mission_id}')
         nc_out = proc_pyglider_og1(indir,
                                    f"/data/data_l0_pyglider/OG_{kind}/{glider}/M{mission}/",
                                    f"/data/deployment_yaml/og1/{glider}_M{str(mission)}.yaml",
@@ -266,6 +286,15 @@ def main():
 
 
     args = parser.parse_args()
+
+    logging.basicConfig(
+        filename=f"/data/log/pyglider_og1_{args.kind}.log",
+        filemode="a",
+        format="%(asctime)s %(levelname)-8s %(message)s",
+        level=logging.INFO,
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
     if args.command == "all":
         proc_all(kind=args.kind, days=args.days)
     elif args.command == "one":
@@ -275,7 +304,7 @@ def main():
         proc_one(glider, args.mission, args.kind)
     elif args.command == "pipeline":
         process_new_nrt()
-
+    _log.info("COMPLETE")
 
 if __name__ == "__main__":
     main()
